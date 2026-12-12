@@ -123,47 +123,41 @@ Generated files:
 .runtime/incidents.jsonl   Structured operational incidents
 ```
 
-## 5. Interview preparation
+## 5. Design FAQ
 
-### Q1. Explain the project in one minute.
+This section explains the design in plain language. The local repository is a testable reference implementation; the AWS replacements are described where they matter.
 
-**Answer:** AutoLakeOps is an event-driven order-data pipeline. A file enters a raw landing zone, then Python validation checks its schema and data quality. Valid records are transformed into a curated dataset; invalid records are moved to quarantine. Every failure creates a structured incident. The operations controller applies safe, bounded remediation such as retrying transient failures or escalating deterministic data issues. The local version models S3 with the filesystem, while Terraform, Lambda, CloudWatch, and a PySpark adapter show how the design maps to AWS.
+### What happens when a file arrives?
 
-### Q2. Why do you quarantine bad files instead of deleting them?
+The pipeline treats the file as raw input, validates its contract, and only then transforms it. A valid order is normalized and written to the curated area. A file with missing columns, unexpected columns, duplicate IDs, invalid amounts, or invalid dates is copied to quarantine and reported as an incident.
 
-**Answer:** Quarantine preserves the original input for auditability, debugging, replay, and producer feedback. Deleting the file would make root-cause analysis and recovery harder. It also prevents invalid records from entering the curated zone.
+### Why quarantine instead of delete invalid files?
 
-### Q3. How do you distinguish a retryable failure from a data-quality failure?
+Quarantine keeps the original file available for debugging, replay, producer feedback, and audit review. It also prevents bad records from entering the curated dataset. In an AWS deployment, the quarantine area would be an S3 prefix with suitable retention and access controls.
 
-**Answer:** A transient infrastructure or processing error may succeed on a later attempt, so it receives bounded retries with exponential backoff. Schema drift, missing required fields, duplicate IDs, and invalid amounts are deterministic input errors; retrying the same file cannot fix them. Those files are quarantined and escalated with clear validation details.
+### Which failures should be retried?
 
-### Q4. How would you make the pipeline idempotent in AWS?
+Temporary processing or input-read failures may succeed later, so the pipeline uses a bounded retry count and exponential backoff. Data-contract failures are deterministic: retrying the same bad file will not fix it. Those files are quarantined and escalated instead of causing a retry loop.
 
-**Answer:** I would use the S3 object key plus version ID or event ID as an idempotency key. Before processing, the consumer would check a DynamoDB processing-state table. A conditional write would claim the event exactly once, and the state would move through `RECEIVED`, `PROCESSING`, `SUCCEEDED`, or `FAILED`. Output paths would also be deterministic so reprocessing does not create ambiguous duplicates.
+### How would duplicate S3 events be handled?
 
-### Q5. What would you monitor?
+The local version uses deterministic output names. For production, I would use the S3 object key plus version ID or event ID as an idempotency key, store processing state in DynamoDB, and use conditional writes for `RECEIVED`, `PROCESSING`, `SUCCEEDED`, and `FAILED` transitions.
 
-**Answer:** I would monitor successful and failed runs, processing duration, input and output row counts, quarantine count, retry count, manual-escalation count, and data-quality failure types. I would create CloudWatch alarms for sustained failure rate, high processing latency, a growing quarantine backlog, and repeated retries.
+### What information would operations monitor?
 
-### Q6. How would you scale this design for large files?
+Useful signals include successful and failed runs, processing duration, input and output row counts, quarantine backlog, retry count, and manual escalations. CloudWatch logs, metrics, and alarms would make these signals visible in AWS.
 
-**Answer:** I would use Glue or Spark with partitioned Parquet rather than repeatedly processing CSV. I would partition by a useful query field such as order month, avoid collecting data on the driver, use predicate pushdown, and size workers based on measured workload. S3 would remain the durable storage layer, and Athena could query curated partitions.
+### How would this handle larger datasets?
 
-### Q7. What security controls would you add before production?
+The local CSV engine is intended for demonstration and testing. For larger workloads, AWS Glue/PySpark would process partitioned Parquet files, avoid collecting data on the driver, use predicate pushdown, and write partitions that Athena can query efficiently. Worker size and job frequency would be chosen from measured workload and cost data.
 
-**Answer:** I would use least-privilege IAM roles, S3 block-public-access, bucket encryption with KMS where required, TLS-only bucket policies, private networking for compute, Secrets Manager for credentials, CloudTrail auditing, log redaction, and separate deployment roles for CI/CD. Terraform state would be stored remotely with locking and restricted access.
+### What would be secured before production?
 
-### Q8. How does the project support the target of 70–85% L1 automation?
+I would add least-privilege IAM roles, S3 block-public-access, encryption, TLS-only bucket policies, private networking where needed, secret management, CloudTrail auditing, log redaction, and separate CI/CD deployment roles. Terraform state would use a protected remote backend with locking.
 
-**Answer:** I would measure it instead of claiming it. Each incident in a representative catalog would be classified as automatically resolved or manually escalated. The automation coverage would be `automatically resolved incidents / total incidents`. The current repository demonstrates the automation mechanisms; a larger benchmark should be added before reporting a production-style percentage.
+### What does the current version intentionally not claim?
 
-### Q9. What is one limitation of the current implementation?
-
-**Answer:** The local version uses CSV and a JSONL incident file, so it is not yet a production distributed system. It is intentionally a testable reference implementation. The next production steps would be S3 event deduplication, DynamoDB incident state, real Glue orchestration, CloudWatch metrics, stronger IAM, and integration tests using AWS mocks or a test account.
-
-### Q10. What did you personally build?
-
-**Answer:** I designed the data contract, implemented validation and transformation logic in Python, created quarantine and incident workflows, added bounded remediation behavior, wrote tests, and prepared the Terraform, Lambda, Glue, Docker, and CI/CD structure. I can explain each trade-off and demonstrate the valid, invalid, and schema-drift flows locally.
+The repository does not claim production AWS execution or a measured 70–85% automation rate. It demonstrates the validation, quarantine, incident, and bounded-remediation mechanisms locally. A production benchmark would classify a representative incident catalog as automatically resolved or manually escalated and report the measured ratio.
 
 ## 6. Useful files
 
