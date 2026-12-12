@@ -1,56 +1,69 @@
 # AutoLakeOps
 
-**Intelligent AWS Data Pipeline and L1 Operations Automation Platform**
-
+**Intelligent AWS Data Pipeline and L1 Operations Automation Platform**  
 Built by **Ashok G.**
 
-AutoLakeOps is a cloud-native data platform reference implementation that ingests order data, validates schemas and quality rules, quarantines bad files, transforms valid records, and automates common L1 pipeline operations. The repository runs locally with Python and includes AWS/Terraform deployment scaffolding for S3, Lambda, CloudWatch, and AWS Glue.
+AutoLakeOps validates order files, detects schema and data-quality issues, transforms valid records, quarantines bad files, and records operational incidents.
 
-## What it demonstrates
+## Highlights
 
-- Python-first ingestion, validation, transformation, and incident management
-- PySpark-compatible transformation logic for AWS Glue migration
-- Schema-drift and data-quality detection
-- Idempotent processing and quarantine workflows
-- Exponential-backoff retry policy and safe remediation rules
-- Incident lifecycle tracking with manual-escalation boundaries
-- Terraform/IaC structure for AWS resources
-- GitHub Actions CI checks
+- Python ingestion and transformation
+- PySpark/AWS Glue adapter
+- Schema-drift and data-quality validation
+- Curated and quarantine data zones
+- Retry, remediation, and escalation logic
+- Terraform scaffolding for AWS S3 and CloudWatch
+- Lambda ingestion handler and GitHub Actions CI
 
-## Quick start
+## Run locally
 
 ```bash
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -e '.[dev]'
+git clone https://github.com/USERASHOKG/AutoLakeOps.git
+cd AutoLakeOps
+python -m venv .venv
+```
+
+Activate the environment:
+
+```bash
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+
+# macOS/Linux
+source .venv/bin/activate
+```
+
+Install and test:
+
+```bash
+pip install -e ".[dev]"
 pytest -q
+```
+
+## Try the pipeline
+
+```bash
 python -m autolakeops.cli process sample_data/valid_orders.csv --workdir .runtime
+python -m autolakeops.cli process sample_data/invalid_orders.csv --workdir .runtime
 python -m autolakeops.cli process sample_data/schema_drift_orders.csv --workdir .runtime
 python -m autolakeops.cli benchmark --workdir .runtime
 ```
 
-The CLI writes processed records to `.runtime/curated`, invalid inputs to `.runtime/quarantine`, and operational incidents to `.runtime/incidents.jsonl`.
+Generated files:
+
+```text
+.runtime/curated/          Valid transformed data
+.runtime/quarantine/       Invalid or schema-drift files
+.runtime/incidents.jsonl   Structured operational incidents
+```
 
 ## Architecture
 
 ```text
-Input files -> Raw landing -> Schema/DQ validation -> PySpark-style transform
-                                      |                     |
-                                      v                     v
-                               Quarantine zone       Curated data zone
-                                      |
-                                      v
-                           Incident + remediation controller
-                                      |
-                         retry / resolve / manual escalation
+Input file → Validation → Transformation → Curated data
+                    ↘ Quarantine → Incident → Retry or escalation
 ```
 
-See [docs/architecture.md](docs/architecture.md) and [docs/runbook.md](docs/runbook.md).
+The local filesystem models S3 zones. AWS deployment scaffolding is available in `terraform/`, `lambda/`, and `src/autolakeops/spark_job.py`.
 
-## AWS direction
-
-The local engine is deliberately deterministic and inexpensive for development. The `terraform/` directory provisions the platform boundary, while `lambda/` contains the event-handler entry point and `src/autolakeops/spark_job.py` contains the Glue/PySpark adapter. Review and customize IAM policies, retention, encryption, and networking before production use.
-
-## Developer
-
-**Ashok G.** — Python, AWS, PySpark, Terraform, CI/CD, and intelligent automation.
+See [docs/architecture.md](docs/architecture.md) and [docs/runbook.md](docs/runbook.md) for design and operations details.
